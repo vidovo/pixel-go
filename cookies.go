@@ -63,3 +63,13 @@ func number(digits string) int64 {
 	n, _ := strconv.ParseInt(digits, 10, 64)
 	return n
 }
+
+// buyer is the Vidovo field of a Conversion as Vidovo reads it. The pixel's
+// cookie value, passed as it is, gets the time the buyer was last seen in
+// front, as VidovoFromRequest writes it.
+func buyer(vidovo string) string {
+	if kept := visitorCookie.FindStringSubmatch(vidovo); kept != nil {
+		return kept[2] + "." + vidovo
+	}
+	return vidovo
+}

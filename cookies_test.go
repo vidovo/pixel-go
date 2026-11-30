@@ -1,7 +1,9 @@
 package pixel_test
 
 import (
+	"context"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	pixel "github.com/vidovo/pixel-go"
@@ -46,5 +48,29 @@ func TestVidovoFromRequest(t *testing.T) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestTakesTheCookieValueAsItIs(t *testing.T) {
+	server, got := collector(t)
+	client := pixel.New(key, pixel.WithBaseURL(server.URL+"/ok"))
+	cookie := visitor + ".1795000600000.cSUMMER_ana.1795000500000"
+	checkout := "1795000600000." + cookie
+
+	err := client.Send(context.Background(),
+		pixel.Conversion{EventName: "purchase", OrderID: "1", Vidovo: cookie},
+		&pixel.Conversion{EventName: "purchase", OrderID: "2", Vidovo: checkout},
+		pixel.Conversion{EventName: "purchase", OrderID: "3", Vidovo: "not a visitor"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sent []string
+	for _, event := range got.body["events"].([]any) {
+		sent = append(sent, event.(map[string]any)["vidovo"].(string))
+	}
+	if want := []string{checkout, checkout, "not a visitor"}; !slices.Equal(sent, want) {
+		t.Errorf("got %q, want %q", sent, want)
 	}
 }

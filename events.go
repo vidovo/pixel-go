@@ -31,8 +31,9 @@ type Conversion struct {
 	CustomerID string `json:"customer_id,omitempty"`
 	// DiscountCodes are the discount codes used, up to 10.
 	DiscountCodes []string `json:"discount_codes,omitempty"`
-	// Vidovo is the buyer, as VidovoFromRequest reads them or as
-	// vidovo('checkout') gave your page.
+	// Vidovo is the buyer: what VidovoFromRequest read, the text
+	// vidovo('checkout') gave your page, or the pixel's _vdv_visitor cookie
+	// value as it is.
 	Vidovo string `json:"vidovo,omitempty"`
 	// VisitorID is the visitor ID from vidovo('visitor', ...), in place of
 	// Vidovo.
@@ -80,6 +81,7 @@ func (e Conversion) MarshalJSON() ([]byte, error) {
 	if e.Value != 0 || e.Currency != "" {
 		value = &e.Value
 	}
+	e.Vidovo = buyer(e.Vidovo)
 	return json.Marshal(struct {
 		Type string `json:"type"`
 		fields

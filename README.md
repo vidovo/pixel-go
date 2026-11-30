@@ -69,7 +69,15 @@ http.HandleFunc("POST /checkout", func(w http.ResponseWriter, r *http.Request) {
 })
 ```
 
-It is empty when the buyer is not tracked. A payment webhook or a background job has no cookies, so read it while the buyer is there. You can also pass on the text `vidovo('checkout')` gives your page.
+It is empty when the buyer is not tracked. A payment webhook or a background job has no cookies, so read it while the buyer is there.
+
+If you get the pixel's cookie some other way, pass the `_vdv_visitor` value in `Vidovo` as it is, and the SDK turns it into what Vidovo reads:
+
+```go
+err := vidovo.Send(ctx, pixel.Conversion{EventName: "purchase", OrderID: "5001", Vidovo: order.VdvVisitorCookie})
+```
+
+`Vidovo` also takes the text `vidovo('checkout')` gives your page.
 
 ## Errors
 
