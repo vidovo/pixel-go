@@ -1,69 +1,9 @@
-// Package pixel sends conversions, refunds and cancellations from your
-// server to the Vidovo pixel.
-//
-//	client := pixel.New(os.Getenv("VIDOVO_PIXEL_SECRET_KEY"))
-//
-//	err := client.Send(ctx, pixel.Conversion{
-//		EventName: "purchase",
-//		OrderID:   "5001",
-//		Value:     80.00,
-//		Currency:  "USD",
-//		Vidovo:    order.Vidovo,
-//	})
 package pixel
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
 	"time"
 )
-
-// DefaultBaseURL is where the Vidovo pixel takes events from your server.
-const DefaultBaseURL = "https://px.vidovo.com"
-
-const eventsPath = "/v1/server/events"
-
-// Client sends events with one pixel's secret key. It is safe to use from
-// many goroutines.
-type Client struct {
-	secretKey  string
-	url        string
-	httpClient *http.Client
-}
-
-// Option changes how New makes a Client.
-type Option func(*Client)
-
-// WithBaseURL sends to another address than DefaultBaseURL.
-func WithBaseURL(baseURL string) Option {
-	return func(c *Client) { c.url = strings.TrimRight(baseURL, "/") + eventsPath }
-}
-
-// WithHTTPClient sends with httpClient. Without it, a Client gives up on a
-// request after 10 seconds.
-func WithHTTPClient(httpClient *http.Client) Option {
-	return func(c *Client) { c.httpClient = httpClient }
-}
-
-// New makes a Client that sends with secretKey, the pixel's secret key that
-// starts with vdv_sk_.
-func New(secretKey string, options ...Option) *Client {
-	c := &Client{
-		secretKey:  secretKey,
-		url:        DefaultBaseURL + eventsPath,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-	}
-	for _, option := range options {
-		option(c)
-	}
-	return c
-}
 
 // Event is a Conversion, a Refund or a Cancellation, or a pointer to one.
 type Event interface {
@@ -91,7 +31,8 @@ type Conversion struct {
 	CustomerID string `json:"customer_id,omitempty"`
 	// DiscountCodes are the discount codes used, up to 10.
 	DiscountCodes []string `json:"discount_codes,omitempty"`
-	// Vidovo is the text vidovo('checkout') gave your page, unchanged.
+	// Vidovo is the buyer, as VidovoFromRequest reads them or as
+	// vidovo('checkout') gave your page.
 	Vidovo string `json:"vidovo,omitempty"`
 	// VisitorID is the visitor ID from vidovo('visitor', ...), in place of
 	// Vidovo.
@@ -162,59 +103,4 @@ func (e Cancellation) MarshalJSON() ([]byte, error) {
 		Type string `json:"type"`
 		fields
 	}{"cancellation", fields(e)})
-}
-
-// Error is an answer from Vidovo other than success.
-type Error struct {
-	// StatusCode is the HTTP status Vidovo answered with.
-	StatusCode int
-	// Message is what Vidovo said is wrong.
-	Message string
-	// RetryAfter is, on a 429 or a 503, how long to wait before sending the
-	// same request again.
-	RetryAfter time.Duration
-}
-
-func (e *Error) Error() string {
-	return fmt.Sprintf("vidovo pixel: %s (%d)", e.Message, e.StatusCode)
-}
-
-// Send sends events in one request. Vidovo takes all of them or none. An
-// answer other than success is an *Error.
-func (c *Client) Send(ctx context.Context, events ...Event) error {
-	body, err := json.Marshal(struct {
-		Events []Event `json:"events"`
-	}{events})
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Authorization", "Bearer "+c.secretKey)
-	request.Header.Set("Content-Type", "application/json")
-
-	response, err := c.httpClient.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode/100 == 2 {
-		return nil
-	}
-
-	var answer struct {
-		Error string `json:"error"`
-	}
-	_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&answer)
-	if answer.Error == "" {
-		answer.Error = http.StatusText(response.StatusCode)
-	}
-	seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
-	return &Error{
-		StatusCode: response.StatusCode,
-		Message:    answer.Error,
-		RetryAfter: time.Duration(seconds) * time.Second,
-	}
 }
